@@ -56,17 +56,14 @@ public static class ConsoleManager {
                 rules = ReadUserRes(9, configStrings);
                 Config config = new Config();
                 config.SetUp(rules);
-                ServerManager.SetUp(config, false);
+                ServerManager.SetUp(config);
                 break;
             case "connect-server":
-                await ServerManager.Connect(false, false); 
+                await ServerManager.Connect(false); 
                 break;
             case "connect-client": 
-                await ServerManager.Connect(true, false);
+                await ServerManager.Connect(true);
                 break; 
-            case "connect-client-server": 
-                await ServerManager.Connect(true, true); 
-                break;
             case "send": 
                 await ServerManager.SendTo(ReadUserRes(1, ["Filename"])[0]);
                 break;
@@ -93,28 +90,7 @@ public static class ConsoleManager {
                 break;
             case "clear":
                 Console.Clear();
-                break;
-            case "config-standby-server":
-                rules = ReadUserRes(7, configStringsStandby);
-                Config configSBS = new Config();
-                configSBS.SetUpStandby(rules);
-                ServerManager.SetUp(configSBS, true);
-                break;
-            case "vent-sbs":
-                ServerManager.SwitchSBServerState();
-                break;
-            case "request-file":
-                await ServerManager.ProcessFile(false, ReadUserRes(1, ["File name: "])[0]);
-                break;
-            case "upload-file":
-                await ServerManager.ProcessFile(true, ReadUserRes(1, ["File path: "])[0]);
-                break;
-            case "start-server":
-                await ServerManager.Connect(false, true);
-                break;
-            case "end-server":
-                DriveTransmition.active = false;
-                break;    
+                break; 
         }
     }
 }
@@ -164,11 +140,10 @@ public static class ServerManager
         return IPAddress.Parse(Console.ReadLine());
     }
 
-    public static void SetUp(Config config, bool standbyServer)
+    public static void SetUp(Config config)
     {
         tcpSocket = null;
         udpSocket = null;
-
         
         Initialize(config.clientUDPPort, config.clientTCPPort);
         while(true)
@@ -177,15 +152,9 @@ public static class ServerManager
 
         DriveTransmition.SetSockets(tcpSocket, udpSocket);
         
-        
-        if(standbyServer)
-            DriveTransmition.SetInfoStandbyServer(config.key2Client, config.bandwidthClient, config.allowDownload, config.allowUpload, config.repository);
-        else
-        {
-            IPEndPoint[] serverEPS = EndPoints(config.serverUDPPort, config.serverTCPPort, IPAddress.Parse(config.serverIP));
-            DriveTransmition.SetEP(serverEPS[0], serverEPS[1]);
-            DriveTransmition.SetInfo(config.key2Server, config.key2Client, config.bandwidthClient, config.bandwidthServer);
-        }
+        IPEndPoint[] serverEPS = EndPoints(config.serverUDPPort, config.serverTCPPort, IPAddress.Parse(config.serverIP));
+        DriveTransmition.SetEP(serverEPS[0], serverEPS[1]);
+        DriveTransmition.SetInfo(config.key2Server, config.key2Client, config.bandwidthClient, config.bandwidthServer);
 
     } 
 
@@ -209,32 +178,19 @@ public static class ServerManager
         Console.Write("\nFinished receiving and constructing file, command 'recreate' to rebuild a file");
     }
 
-    public static async Task Connect(bool client, bool toSBServer)
+    public static async Task Connect(bool client)
     {
         
         if (client)
         {
             Console.Write("\nConnecting you to dest server");
-            if (toSBServer)
-                await DriveTransmition.QueryServer(true);
-            else
-                await DriveTransmition.ClientConnect();
+            await DriveTransmition.ClientConnect();
             Console.Write("\nFinished connection sequence");
         } else
         {
             Console.Write("\nAwaiting connection from client");
-            if (toSBServer)
-            {
-                DriveTransmition.active = true; 
-                DriveTransmition.running = true;
-                DriveTransmition.ServerLoop();
-                Console.Write("\nServer loop started");
-            }
-            else
-            {
-                await DriveTransmition.ServerConnect();
-                Console.Write("\nConnected to client, ready to send or recieve files");
-            }
+            await DriveTransmition.ServerConnect();
+            Console.Write("\nConnected to client, ready to send or recieve files");
         }
     }
 
@@ -260,21 +216,6 @@ public static class ServerManager
             Console.Write("\n" + info);
         }
     }
-
-    public static void SwitchSBServerState()
-    {
-        Console.Write($"\nActive status: {DriveTransmition.active} \nSwitching from RUNNING: {DriveTransmition.running} to RUNNING: {!DriveTransmition.running}");
-        DriveTransmition.running = !DriveTransmition.running;
-        Console.Write($"\nSwitched successfully");
-    }
-
-    public static async Task ProcessFile(bool request, string fileReq = null)
-    {
-        if (request)
-            await DriveTransmition.QueryServer(true, fileReq);
-        else
-            await DriveTransmition.QueryServer(false, fileReq);
-    }
 }
 
 
@@ -290,10 +231,6 @@ public class Config
     public int bandwidthServer;
     public int serverUDPPort;
     public int serverTCPPort;
-    //Server only
-    public string repository;
-    public bool allowDownload;
-    public bool allowUpload;
     public void SetUp(string[] rules)
     {
         int.TryParse(rules[0], out clientUDPPort);
@@ -308,16 +245,5 @@ public class Config
             bandwidthServer = 0;
         key2Client = rules[7].ToLower() != "na" ? rules[7] : null;
         key2Server = rules[8].ToLower() != "na" ? rules[8] : null;
-    }
-
-    public void SetUpStandby(string[] rules)
-    {
-        int.TryParse(rules[0], out clientUDPPort);
-        int.TryParse(rules[1], out clientTCPPort);
-        int.TryParse(rules[2], out bandwidthClient);
-        repository = rules[3];
-        allowDownload = rules[4].ToLower() == "y";
-        allowUpload = rules[5].ToLower() == "y";
-        key2Client = rules[6].ToLower() != "na" ? rules[6] : null;
     }
 }

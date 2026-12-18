@@ -4,11 +4,7 @@ using System.Net.NetworkInformation;
 using System.Text;
 using System.IO;
 using System.Threading.Tasks;
-/*
-    TODO
-    Integrate UDP EP on the server side for standby
 
-*/
 public static class DriveTransmition
 {
     private static Socket connectionTCPSocket;
@@ -24,16 +20,6 @@ public static class DriveTransmition
     private static string lastName;
     private static string lastExtension;
     private static bool server;
-    //Determines if the server is still passively running or not
-    public static bool active;
-    //Determines if the server is taking requests
-    public static bool running;
-    //Determines if the server supports downloading files
-    private static bool download;
-    //Determines if the server supports uploading files
-    private static bool upload;
-    //Where the server will upload and download files from/to
-    private static string repo;
 
     //CONFIG
     public static void SetSockets(Socket tcpSocketNew, Socket udpSocketNew)
@@ -54,15 +40,6 @@ public static class DriveTransmition
         selfPasskey = key;
         bandwidth = transBandwidth;
         bandwidthServer = serverBandwidth;
-    }
-
-    public static void SetInfoStandbyServer(string key, int transBandwidth, bool aDownload, bool aUpload, string repository)
-    {
-        selfPasskey = key;
-        bandwidth = transBandwidth;
-        download = aDownload;
-        upload = aUpload;
-        repo = repository;
     }
 
     private static async Task<string> RecieveMessageUDP(int width)
@@ -265,131 +242,5 @@ public static class DriveTransmition
 
         return info.ToArray();
     }
-
-    //SERVER
-
-    public static async Task ServerLoop()
-    {
-        Console.Write("\n\nSERVER LOOP BEGUN\n\n");
-
-        string query;
-
-        AddLog("Server Loop Start", "Log.txt");
-
-        while (active)
-        {
-            AddLog("Server Loop Start - active", "Log.txt");
-            while (running)
-            {
-                AddLog("Server Loop Start - running", "Log.txt");
-                //SAVE THE EP IF IT IS NULL AND PROCESS IT, DISPOSING OF IT IF ITS DEEMED JUNK
-                query = (await RecieveMessageUDP(bandwidth)).ToLower();
-                AddLog($"Recieved query: {query}", "Log.txt");
-
-                switch (query)
-                {
-                    case "upload":
-                        if (!upload)
-                        {
-                            AddLog("Client turned away from uploading to server", "Log.txt");
-                            await SendStatus(CODES.INVALID, "SERVER DOES NOT SUPPORT UPLOAD");
-                        }
-                        else
-                        {
-                            AddLog("Recieving file by client", "Log.txt");
-                            await SendStatus(CODES.OK);
-                            await RecieveFile();
-                        }
-                        continue;
-                    case "download":
-                        if (!download)
-                        {
-                            AddLog("Client turned away from downloading to server", "Log.txt");
-                            await SendStatus(CODES.INVALID, "SERVER DOES NOT SUPPORT DOWNLOAD");
-                        }
-                        else
-                        {
-                            string fileQ = await RecieveMessageUDP(bandwidth);
-                            fileQ = Path.Combine(repo, fileQ);
-                            AddLog($"Recieved file request: {fileQ} | matching to: {fileQ}", "Log.txt");
-
-                            if(File.Exists(fileQ))
-                            {
-                                await SendStatus(CODES.OK);
-                                AddLog("File found, sending to client", "Log.txt");
-                                await SendFile(fileQ);
-                            }
-                            else
-                            {
-                                AddLog("File not found", "Log.txt");
-                                await SendStatus(CODES.ERROR, $"SERVER DID NOT FIND FILE: {fileQ}");
-                            }
-                        }
-                        continue;
-                    case "connect":
-                        await SendStatus(CODES.OK);
-                        await ServerConnect();
-                        continue;
-                    case "disconnect":
-                        await SendStatus(CODES.OK);
-                        await Disconnect();
-                        continue;
-                }
-
-                await SendStatus(CODES.INVALID, "SERVER DOES NOT RECOGNISE THE REQUEST");
-            }
-            Thread.Sleep(1000);
-        }
-
-        await Disconnect();
-
-    }
-
-    public static async Task QueryServer(bool upload, string file = null)
-    {
-        // CONNECT/DISCONNECT
-        if(file == null)
-        {
-            await SendMessageUDP(upload ? "Connect" : "Disconnect");
-            if(await GetStatus()) 
-                if (upload)
-                    await ClientConnect();
-                else
-                    await Disconnect();
-            return;
-        }
-
-        // UPLOAD/DOWNLOAD
-        await SendMessageUDP(upload ? "Upload" : "Download");
-        bool goo = GetStatus().Result;
-        if (goo)
-        {
-            if (upload)
-                await SendFile(file);
-            else
-            {
-                await SendMessageUDP(file);
-                await RecieveFile();
-            }
-        } else
-            Console.Write("\nOpperation terminated\n");
-    }
-
-    private static async Task SendStatus(CODES code, string extra = null)
-    {
-        await SendMessageUDP($"{code.ToString()}:{extra}");
-    }
-
-    private static async Task<bool> GetStatus()
-    {
-        string code = await RecieveMessageUDP(bandwidth);
-        Console.Write(code.Substring(code.IndexOf(":")));
-        return code == "OK";
-    }
-
-    private enum CODES {
-        OK,
-        INVALID,
-        ERROR
-    }
+  
 }
