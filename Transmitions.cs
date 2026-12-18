@@ -6,9 +6,8 @@ using System.IO;
 using System.Threading.Tasks;
 /*
     TODO
-    Finish server loop
-    Add udp connect
-    create a code system to verify contents
+    Integrate UDP EP on the server side for standby
+
 */
 public static class DriveTransmition
 {
@@ -71,13 +70,17 @@ public static class DriveTransmition
         byte[] buffer = new byte[width];
         Memory<byte> mem = new Memory<byte>(buffer);
         Console.Write("\n\nWaiting for a message...");
-        int length = await socketUDP.ReceiveAsync(mem);
+        EndPoint remoteEP = new IPEndPoint(IPAddress.Any, 0);
+        var length = await socketUDP.ReceiveFromAsync(mem, SocketFlags.None, remoteEP);
+        if(udpEP == null)
+            udpEP = (IPEndPoint)length.RemoteEndPoint;
         Console.Write("\n\nWe got a message!");
-        return Encoding.ASCII.GetString(buffer, 0, length);
+        return Encoding.ASCII.GetString(buffer, 0, length.ReceivedBytes);
     }
 
     private static async Task SendMessageUDP(string contents)
     {
+        //EP IS EMPTY WHEN CONFIG-STANDBY-SERVER
         await socketUDP.SendToAsync(Encoding.ASCII.GetBytes(Path.GetFileName(contents)), udpEP);
     }
 
@@ -279,6 +282,7 @@ public static class DriveTransmition
             while (running)
             {
                 AddLog("Server Loop Start - running", "Log.txt");
+                //SAVE THE EP IF IT IS NULL AND PROCESS IT, DISPOSING OF IT IF ITS DEEMED JUNK
                 query = (await RecieveMessageUDP(bandwidth)).ToLower();
                 AddLog($"Recieved query: {query}", "Log.txt");
 
